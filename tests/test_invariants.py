@@ -337,6 +337,13 @@ def sc_swap(phone: FakePhone, dev: Device, tmp: Path) -> Plan:
     return defaults.swap_plan(dev, "browser", disable_coloros=True, uad=UAD_SAMPLE)
 
 
+def sc_swap_profile(phone: FakePhone, dev: Device, tmp: Path) -> Plan:
+    from droidforge.features import defaults
+    phone.add_profile(999, ["org.mozilla.fenix", "com.heytap.browser"],
+                      {"android.app.role.BROWSER": ["com.heytap.browser"]})
+    return defaults.profile_swap_plan(dev, "browser", 999, disable_coloros=True)
+
+
 def sc_keepalive(phone: FakePhone, dev: Device, tmp: Path) -> Plan:
     from droidforge.features import keepalive
     return keepalive.keepalive_plan(dev, ["com.whatsapp", "org.telegram.messenger"])
@@ -466,6 +473,7 @@ SCENARIOS: Dict[str, Scenario] = {
     "droidforge.features.powerperms.grant_plan": sc_powerperms,
     "droidforge.features.powerperms.preset_plan": sc_powerperms_preset,
     "droidforge.features.defaults.swap_plan": sc_swap,
+    "droidforge.features.defaults.profile_swap_plan": sc_swap_profile,
     "droidforge.features.apps.play_plan": sc_play,
     "droidforge.features.apps.install_plan": sc_install,
     "droidforge.features.apps.folder_plan": sc_folder,

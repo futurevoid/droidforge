@@ -109,3 +109,13 @@ def test_export_apply_import_legacy(ph: FakePhone, tmp_path: Path) -> None:
     assert run("import-legacy", str(legacy)) == 0 and not ph.packages["com.opos.cs"].user0
     assert ph.packages["com.android.settings"].locales == ""
     assert run("apply", "--profile", str(tmp_path / "missing.json")) == 2
+
+
+def test_swap_for_another_profile(ph: FakePhone) -> None:
+    role = "android.app.role.BROWSER"
+    ph.add_profile(999, ["org.mozilla.fenix", "com.heytap.browser"], {role: ["com.heytap.browser"]})
+    assert run("swap", "browser", "--user", "999", "--disable-coloros") == 0
+    assert ph.profiles[999]["roles"][role] == ["org.mozilla.fenix"]
+    assert ph.profiles[999]["disabled"] == ["com.heytap.browser"]
+    assert ph.roles[role] == ["com.heytap.browser"] and ph.packages["com.heytap.browser"].enabled   # main profile
+    assert run("swap", "sms", "--user", "999") == 1          # browser only: a plan note, nothing is sent

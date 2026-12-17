@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -9,6 +10,7 @@ from typing import Dict, List, Optional
 
 RISKS = ("read", "normal", "risky", "locked")
 BATCH_SIZE = 5  # P13
+PROFILE_TOUCH = re.compile(r"^user(?:role|pkg):([0-9]+):")   # a write to another profile (dual apps / second space)
 # Touches that leave nothing to undo: a stopped process restarts, a reboot bumps the ROM's own boot counter.
 # host:* is the PC (pacman / pipx / adb pairing), not the phone: nothing on the phone to undo.
 EPHEMERAL_TOUCHES = ("proc:", "reboot", "setting:global:boot_count", "fw:*", "shizuku", "host:")
@@ -71,6 +73,11 @@ class Plan:
 
     def packages(self) -> List[str]:
         return list(dict.fromkeys(s.pkg for s in self.steps if s.pkg))
+
+    def profiles(self) -> List[int]:
+        """Other profiles (dual apps / second space) a plan writes to, from the userrole: / userpkg: touches."""
+        found = (PROFILE_TOUCH.match(t) for s in self.steps for t in s.all_touches())
+        return sorted({int(m.group(1)) for m in found if m})
 
     def batches(self) -> List[List[Step]]:
         """Group consecutive steps into batches of at most `batch_size` packages (P13). Steps without a package

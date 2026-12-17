@@ -53,7 +53,7 @@ droidforge telemetry [--force]    droidforge ads [magazine push launcher feed]  
 droidforge dns [adguard|cloudflare|quad9|mullvad|nextdns --nextdns-id ID|custom --host H|off]
 droidforge debloat disable|force|neuter|remove|enable|restore <pkg>...   (droidforge uad-update first)
 droidforge firewall block|unblock <pkg>... | firewall reapply
-droidforge swap browser|sms|dialer|gallery|files|calendar|contacts|notes [--disable-coloros]
+droidforge swap browser|sms|dialer|gallery|files|calendar|contacts|notes [--disable-coloros] [--user ID]
 droidforge language open | language apps <pkg>... --locales en-US,ar-EG    droidforge keyboard gboard
 droidforge install <apk>... | --folder DIR | --official firefox-nightly | --play <pkg>
 droidforge audit perms|signers|net [--json]    droidforge report [--audit]    droidforge update [--check]

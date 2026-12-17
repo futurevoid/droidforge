@@ -52,6 +52,7 @@ APPOPS = ("RUN_IN_BACKGROUND|RUN_ANY_IN_BACKGROUND|POST_NOTIFICATION|SYSTEM_ALER
           "|SYSTEM_EXEMPT_FROM_POWER_RESTRICTIONS|AUTO_REVOKE_PERMISSIONS_IF_UNUSED|SCHEDULE_EXACT_ALARM|START_FOREGROUND")
 APPOP_MODES = "allow|ignore|deny|default|foreground"
 ROLES = r"android\.app\.role\.(?:BROWSER|SMS|DIALER)"
+OTHER_USER = r"[1-9][0-9]{1,3}"   # a secondary / clone profile id (10-9999); 0, the main profile, has its own rules
 BUCKETS = "active|working_set|frequent|rare|restricted"
 BG_LEVELS = "unrestricted|exempted|adaptive_bucket|restricted_bucket|background_restricted|hibernation"
 # owner opt-in 2026-09-25 / 2026-09-30 (SPEC decision log): the phone-wide keep-alive keys, nothing else in
@@ -136,6 +137,7 @@ RULES: Tuple[Rule, ...] = (
       ((DI, "SDK / release / build"), (DI, "Brand / model"), (DI, "ROM family"), (LA, "Read device locales"),
        (HP, "Boot completed (R-11.9)"))),
     R("pm-list", r"pm list packages(?: -[dus3Ufe]+)*", ((DI, "Package lists"), (AU, "UID map"))),
+    R("pm-list-user", rf"pm list packages(?: -[dus3e]+)* --user {OTHER_USER}", ((DI, "Package lists"),)),
     R("app-label", r"unzip -p '/[A-Za-z0-9_./~=+\-]+\.apk' (?:AndroidManifest\.xml|resources\.arsc)"
                    r" \| head -c \d{1,9} \| base64",
       ((DI, "App names (labels)"),)),
@@ -169,6 +171,7 @@ RULES: Tuple[Rule, ...] = (
     R("connectivity-help", r"cmd connectivity help", ((FW, "Capability probe"),)),
     R("fw-get", rf"cmd connectivity get-package-networking-enabled {PKG}", ((FW, "Read app block state"),)),
     R("role-get", rf"cmd role get-role-holders --user 0 {ROLES}|cmd role help", ((AP, "Role holders"),)),
+    R("role-get-user", rf"cmd role get-role-holders --user {OTHER_USER} {ROLES}", ((AP, "Role holders"),)),
     R("standby-get", rf"am get-standby-bucket {PKG}", ((AP, "Keep-alive"), (AP, "Keep-alive state (read)"))),
     R("deviceidle-get", r"dumpsys deviceidle whitelist", ((AP, "Keep-alive state (read)"),)),
     R("open-app-info", rf"am start -a android\.settings\.APPLICATION_DETAILS_SETTINGS -d package:{PKG}",
@@ -187,6 +190,10 @@ RULES: Tuple[Rule, ...] = (
     # ------------------------------------------------------------ writes (device)
     R("disable", rf"pm disable-user --user 0 (?P<p>{PKG})", ((PK, "Disable"),), True, touches=("pkg:{p}:enabled",)),
     R("enable", rf"pm enable --user 0 (?P<p>{PKG})", ((PK, "Disable"),), True, touches=("pkg:{p}:enabled",)),
+    R("disable-profile", rf"pm disable-user --user (?P<u>{OTHER_USER}) (?P<p>{PKG})", ((PK, "Disable"),), True,
+      touches=("userpkg:{u}:{p}:enabled",)),
+    R("enable-profile", rf"pm enable --user (?P<u>{OTHER_USER}) (?P<p>{PKG})", ((PK, "Disable"),), True,
+      touches=("userpkg:{u}:{p}:enabled",)),
     R("suspend", rf"pm (?:un)?suspend --user 0 (?P<p>{PKG})", ((PK, "Suspend"),), True,
       touches=("pkg:{p}:suspended",)),
     R("remove-user0", rf"pm uninstall -k --user 0 (?P<p>{PKG})", ((PK, "Remove for user"),), True,
@@ -224,6 +231,8 @@ RULES: Tuple[Rule, ...] = (
       ((FW, "Block / unblock app"),), True, touches=("fw:{p}",)),
     R("role-add", rf"cmd role add-role-holder --user 0 (?P<role>{ROLES}) {PKG}", ((AP, "Role holders"),), True,
       touches=("role:{role}",)),
+    R("role-add-profile", rf"cmd role add-role-holder --user (?P<u>{OTHER_USER}) (?P<role>{ROLES}) {PKG}",
+      ((AP, "Role holders"),), True, touches=("userrole:{u}:{role}",)),
     R("deviceidle", rf"dumpsys deviceidle whitelist [+-](?P<p>{PKG})", ((AP, "Keep-alive"),), True,
       touches=("deviceidle:{p}",)),
     R("standby-set", rf"am set-standby-bucket (?P<p>{PKG}) (?:{BUCKETS})", ((AP, "Keep-alive"),), True,

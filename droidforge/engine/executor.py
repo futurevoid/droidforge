@@ -36,7 +36,7 @@ ERR_RE = re.compile(r"(?i)\b(error|exception|failure|unknown package|not install
 BOOT_POLL_S = 2.0
 BOOT_FAIL = "the phone did not come back after the reboot"
 OBSERVABLE = ("setting:", "pkg:", "perm:", "appop:", "applocale:", "ime:enabled:", "launcher", "config:", "fw:", "role:",
-              "deviceidle:", "standby:", "bgrestrict:", "hibernation:", "devcfg:", "prop:")
+              "deviceidle:", "standby:", "bgrestrict:", "hibernation:", "devcfg:", "prop:", "userrole:", "userpkg:")
 UNOBSERVABLE = ("fw:chain3",)
 PREVIEW_NEW_NAMES = 15   # app names read for a preview; the rest come from the cache or stay unknown   # no getter for the chain switch
 
@@ -155,7 +155,7 @@ def run(plan: Plan, device: "Device", confirm: ConfirmHook, *, dry_run: bool = F
         scope = sorted(set(plan.packages()) | set(base_s.details))
     else:
         scope = plan.packages()
-        base_h, base_s = health.run(device), snapshot.take(device, scope=scope)
+        base_h, base_s = health.run(device), snapshot.take(device, scope=scope, profiles=plan.profiles())
     rep.baseline_health, rep.baseline_snapshot = base_h, base_s
     rep.pre_failing = base_h.failing
     for p in rep.pre_failing:
@@ -177,7 +177,7 @@ def run(plan: Plan, device: "Device", confirm: ConfirmHook, *, dry_run: bool = F
 
     def gate() -> bool:
         """Blast-radius diff + health compare vs the baseline. True = healthy, continue."""
-        now_s = snapshot.take(device, scope=scope)
+        now_s = snapshot.take(device, scope=scope, profiles=plan.profiles())
         changes = snapshot.diff(base_s, now_s)
         now_h = rep.final_health = health.run(device)
         recovered = health.recovered_keys(base_h, now_h, healthy_ref)

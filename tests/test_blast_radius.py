@@ -141,3 +141,19 @@ def test_volatile_list_never_contains_display_or_forbidden_keys() -> None:
             if key in reviewed_not_display and rx == display:
                 continue
             assert not re.search(rx, cmd, re.I), f"{key} matches Forbidden: {why}"
+
+
+def test_change_in_another_profile_is_observed_and_caught(sim, phone: FakePhone) -> None:
+    from droidforge.features import defaults
+    role = "android.app.role.BROWSER"
+    phone.add_profile(999, ["org.mozilla.fenix", "com.heytap.browser", "com.heytap.market"], {role: ["com.heytap.browser"]})
+    # declared: the role + the Oppo browser in profile 999 -> observed as changed, nothing undeclared
+    rep = executor.run(defaults.swap_plan(sim, "browser", True, user=999), sim, yes)
+    assert rep.status == "done" and not rep.undeclared and all(r.effect == "changed" for r in rep.results)
+    # undeclared: a command that also disables something else in that profile stops the plan
+    phone.profiles[999]["disabled"] = []
+    phone.profiles[999]["roles"][role] = ["com.heytap.browser"]
+    phone.side_effects[r"cmd role add-role-holder --user 999 .*org\.mozilla\.fenix$"] = \
+        lambda ph: ph.profiles[999].__setitem__("disabled", ["com.heytap.market"])
+    rep = executor.run(defaults.swap_plan(sim, "browser", True, user=999), sim, yes)
+    assert rep.status == "stopped" and {c.key for c in rep.undeclared} == {"userpkg:999:com.heytap.market:enabled"}

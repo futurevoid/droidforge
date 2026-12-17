@@ -70,6 +70,7 @@ def test_rules_are_unique_and_named() -> None:
 EXAMPLES: Dict[str, str] = {
     "getprop": "getprop ro.build.version.sdk",
     "pm-list": "pm list packages -d",
+    "pm-list-user": "pm list packages -d --user 999",
     "app-label": "unzip -p '/data/app/~~a==/com.x-b==/base.apk' resources.arsc | head -c 8388608 | base64",
     "focused": "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'",
     "resolve-home": "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME",
@@ -90,6 +91,7 @@ EXAMPLES: Dict[str, str] = {
     "connectivity-help": "cmd connectivity help",
     "fw-get": "cmd connectivity get-package-networking-enabled com.heytap.market",
     "role-get": "cmd role get-role-holders --user 0 android.app.role.SMS",
+    "role-get-user": "cmd role get-role-holders --user 999 android.app.role.BROWSER",
     "standby-get": "am get-standby-bucket com.whatsapp",
     "deviceidle-get": "dumpsys deviceidle whitelist",
     "open-app-info": "am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:com.whatsapp",
@@ -102,6 +104,8 @@ EXAMPLES: Dict[str, str] = {
     "root-start": "su -c 'am start -n com.android.settings/.Hidden'",
     "disable": "pm disable-user --user 0 com.heytap.market",
     "enable": "pm enable --user 0 com.heytap.market",
+    "disable-profile": "pm disable-user --user 999 com.heytap.browser",
+    "enable-profile": "pm enable --user 999 com.heytap.browser",
     "suspend": "pm suspend --user 0 com.heytap.market",
     "remove-user0": "pm uninstall -k --user 0 com.heytap.market",
     "install-existing": "cmd package install-existing com.heytap.market",
@@ -120,6 +124,7 @@ EXAMPLES: Dict[str, str] = {
     "fw-chain": "cmd connectivity set-chain3-enabled true",
     "fw-app": "cmd connectivity set-package-networking-enabled false com.heytap.market",
     "role-add": "cmd role add-role-holder --user 0 android.app.role.BROWSER org.mozilla.fenix",
+    "role-add-profile": "cmd role add-role-holder --user 999 android.app.role.BROWSER org.mozilla.fenix",
     "deviceidle": "dumpsys deviceidle whitelist +com.whatsapp",
     "standby-set": "am set-standby-bucket com.whatsapp active",
     "bg-level-get": "am get-bg-restriction-level --user 0 com.whatsapp",
@@ -164,6 +169,12 @@ def test_example_matches_its_rule(name: str, sim) -> None:
     rule = next(r for r in guard.RULES if r.name == name)
     v = guard.check_command(EXAMPLES[name], sim, host=rule.host)
     assert v.rule == name and v.write == rule.write
+
+
+def test_profile_touches_are_scoped_to_the_profile() -> None:
+    assert guard.touches_of("pm disable-user --user 999 com.x") == ["userpkg:999:com.x:enabled"]
+    assert guard.touches_of("cmd role add-role-holder --user 999 android.app.role.BROWSER com.x") == [
+        "userrole:999:android.app.role.BROWSER"]
 
 
 def test_touches_are_derived() -> None:
@@ -280,6 +291,12 @@ def test_display_keys_forbidden_even_on_read_rule_namespaces(sim) -> None:
     "cmd role add-role-holder --user 0 android.app.role.HOME com.x", "ime enable x", "",
     "cmd appops set com.x CAMERA allow", "su -c 'resetprop ro.debuggable 1'", "setprop ro.x 1",
     "pm uninstall --user 0 com.heytap.market",
+    # other profiles: ids 10-9999 only, and only the documented verbs (no uninstall, no suspend, no other role)
+    "pm disable-user --user 5 com.x", "pm disable-user --user 10000 com.x", "pm disable-user --user 00 com.x",
+    "pm disable-user --user all com.x", "pm uninstall -k --user 999 com.x", "pm suspend --user 999 com.x",
+    "cmd role add-role-holder --user 999 android.app.role.HOME com.x",
+    "cmd role add-role-holder --user 999 android.app.role.BROWSER com.x; id",
+    "cmd role add-role-holder --user -1 android.app.role.BROWSER com.x", "pm list packages --user all",
 ])
 def test_unknown_or_malformed_refused(cmd: str, sim) -> None:
     with pytest.raises(GuardError):

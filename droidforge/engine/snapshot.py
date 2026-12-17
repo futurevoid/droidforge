@@ -12,6 +12,8 @@ Every value is flattened to a key in the same vocabulary as `Step.touches` / the
     applocale:<p>               cmd locale get-app-locales     (user apps + scope; every package when full=True)
     ime:enabled:<id>            ime list -s
     role:<role>                 cmd role get-role-holders (browser / SMS / dialer)
+    userrole:<id>:<role>        the same, for one other profile (only the profiles a plan writes to)
+    userpkg:<id>:<p>:enabled    pm list packages -d --user <id>  (same)
     launcher                    resolve-activity HOME
     config:<field>              dumpsys activity | grep -m1 mGlobalConfig
     devcfg:<ns>:<key>           device_config get (phone-wide keep-alive keys; devcfg:sync:disabled_for_tests)
@@ -59,6 +61,7 @@ class Snapshot:
     config: Dict[str, str] = field(default_factory=dict)
     props: Dict[str, str] = field(default_factory=dict)                 # WATCHED_PROPS
     devcfg: Dict[str, str] = field(default_factory=dict)                # WATCHED_DEVCFG ("ns/key" -> value)
+    profile_state: Dict[str, str] = field(default_factory=dict)         # userrole:/userpkg: keys of other profiles
 
     # ------------------------------------------------------------------ flatten
     def flat(self) -> Dict[str, str]:
@@ -98,6 +101,7 @@ class Snapshot:
         for k, v in self.devcfg.items():
             ns, key = k.split("/", 1)
             f[f"devcfg:{ns}:{key}"] = v
+        f.update(self.profile_state)
         return f
 
     # ------------------------------------------------------------------ persistence
@@ -138,9 +142,10 @@ def firewall_supported(device: "Device") -> bool:
 
 
 # ---------------------------------------------------------------------- take
-def take(device: "Device", scope: Iterable[str] = (), full: bool = False) -> Snapshot:
+def take(device: "Device", scope: Iterable[str] = (), full: bool = False, profiles: Iterable[int] = ()) -> Snapshot:
     """Read-only snapshot. `scope` = packages whose suspension / permissions / app-ops are recorded
-    (the packages a plan touches). `full` also records the app locale of every installed package."""
+    (the packages a plan touches). `full` also records the app locale of every installed package. `profiles` =
+    other profiles a plan writes to: their enabled packages and role holders are recorded too."""
     scope = sorted(set(scope))
     device.invalidate("snapshot reads fresh state")  # a change made outside droidforge must be seen
     s = Snapshot(serial=device.serial or "", fingerprint=device.fingerprint,
@@ -185,6 +190,14 @@ def take(device: "Device", scope: Iterable[str] = (), full: bool = False) -> Sna
     s.devcfg = {f"{ns}/{k}": device.out(f"device_config get {ns} {k}").strip() for ns, k in WATCHED_DEVCFG}
     if device.sdk >= 33:
         s.devcfg["sync/disabled_for_tests"] = device.out("device_config get_sync_disabled_for_tests").strip()
+    for user in sorted(set(profiles)):
+        dis = device.packages(f"-d --user {user}")
+        for p in sorted(device.packages(f"--user {user}")):
+            s.profile_state[f"userpkg:{user}:{p}:enabled"] = "false" if p in dis else "true"
+        for role in ROLES:
+            r = device.read(f"cmd role get-role-holders --user {user} {role}")
+            s.profile_state[f"userrole:{user}:{role}"] = (
+                ",".join(sorted(x.strip() for x in r.out.splitlines() if x.strip())) if r.ok else "")
     device.log.trace(f"snapshot: {sum(len(t) for t in s.settings.values())} settings, {len(s.packages)} packages, "
                      f"{len(s.details)} detailed, {len(s.app_locales)} app locales, {len(s.imes)} IMEs")
     return s

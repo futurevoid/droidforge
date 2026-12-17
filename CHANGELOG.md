@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.6 - 2026-12-17
+
+- `droidforge swap browser --user <id>` (id 10-9999, see `pm list users`) swaps the default browser for ONE other
+  profile, such as the ColorOS dual-apps space (usually 999), where a cloned Telegram / WhatsApp keeps opening the
+  ColorOS browser. With `--disable-coloros` it also disables the Oppo browser in that profile. Both steps have an
+  undo, the plan is shown first, Firefox Nightly must already be installed in that profile, and the main profile is
+  never touched. Browser only; there is no "all profiles" switch. Owner decision 2026-12-17.
+- The blast-radius check now also watches the profile a plan writes to.
+
 ## 1.1.5 - 2026-09-30
 
 - Keep-alive also allows the apps you pick to start foreground services (`START_FOREGROUND`, undo puts back the
