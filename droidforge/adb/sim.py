@@ -19,7 +19,7 @@ import re
 import shlex
 import struct
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Set, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from droidforge.adb.backend import EXIT_NOT_FOUND, RunResult
 from droidforge.adb.parse import EXIT_REASONS
@@ -217,6 +217,8 @@ class FakePhone:
         self.bg_level: Dict[str, str] = {}            # am *-bg-restriction-level (default adaptive_bucket)
         self.device_config: Dict[str, Dict[str, str]] = {"activity_manager": {}}   # unset keys read "null"
         self.devcfg_sync = "none"                     # device_config get_sync_disabled_for_tests
+        # other profiles (ColorOS dual apps = user 999): installed packages, the ones disabled there, role holders
+        self.profiles: Dict[int, Dict[str, object]] = {}
         self.events: List[str] = []                   # logcat -b events (am_kill / am_proc_died)
         # dumpsys activity exit-info, newest first: (timestamp, reason code, subreason, description)
         self.exit_info: Dict[str, List[Tuple[str, int, str, str]]] = {}
@@ -330,8 +332,13 @@ class FakePhone:
             "keepalive": (sorted(self.deviceidle), sorted((k, v) for k, v in self.standby.items() if v != 30),
                           sorted(self.bg_level.items()), sorted(n for n, p in self.packages.items() if p.hibernating)),
             "device_config": copy.deepcopy(self.device_config), "devcfg_sync": self.devcfg_sync,
+            "profiles": copy.deepcopy(self.profiles),
             "config": self.config.line(), "resolve": dict(self.resolve),
         }
+
+    def add_profile(self, user: int, installed: Iterable[str], roles: Optional[Dict[str, List[str]]] = None) -> None:
+        """A second profile (dual apps / second space): packages installed there, none disabled yet."""
+        self.profiles[user] = {"installed": sorted(installed), "disabled": [], "roles": dict(roles or {})}
 
     def pkg_ok(self, name: str) -> bool:
         p = self.packages.get(name)
@@ -775,6 +782,8 @@ class SimBackend:
             p = self._pkg(t[2])
             return _ok(f"package:{p.path}") if p and p.user0 else R(1, "", "", 1)
         rest = [a for a in t[2:]]
+        if rest[:1] == ["--user"] and rest[1:2] not in (["0"], []) and verb in ("disable-user", "enable"):
+            return self._pm_state_profile(verb, int(rest[1]), rest[2])
         if rest[:2] == ["--user", "0"]:
             rest = rest[2:]
         if verb in ("disable-user", "enable", "suspend", "unsuspend"):
@@ -786,6 +795,14 @@ class SimBackend:
         raise Unsupported(" ".join(t))
 
     def _pm_list(self, flags: List[str]) -> RunResult:
+        if "--user" in flags:
+            user = int(flags[flags.index("--user") + 1])
+            prof = self.phone.profiles.get(user)
+            if prof is None:
+                return _fail(f"Error: java.lang.SecurityException: Shell does not have permission to access user {user}", 1)
+            letters = "".join(f[1:] for f in flags if f.startswith("-") and f != "--user")
+            names = prof["disabled"] if "d" in letters else prof["installed"]
+            return _ok("\n".join(f"package:{n}" for n in sorted(names)))
         letters = "".join(f[1:] for f in flags if f.startswith("-"))
         rows = []
         for n in sorted(self.phone.packages):
@@ -803,6 +820,20 @@ class SimBackend:
             body = f"{p.path}={n}" if "f" in letters else n
             rows.append(f"package:{body}" + (f" uid:{p.uid}" if "U" in letters else ""))
         return _ok("\n".join(rows))
+
+    def _pm_state_profile(self, verb: str, user: int, name: str) -> RunResult:
+        prof = self.phone.profiles.get(user)
+        if prof is None:
+            return _fail(f"Error: java.lang.SecurityException: Shell does not have permission to access user {user}", 1)
+        if name not in prof["installed"]:
+            return _fail(f"Error: java.lang.IllegalArgumentException: Unknown package: {name}")
+        disabled = set(prof["disabled"])
+        if verb == "disable-user":
+            disabled.add(name)
+        else:
+            disabled.discard(name)
+        prof["disabled"] = sorted(disabled)
+        return _ok(f"Package {name} new state: {'disabled-user' if verb == 'disable-user' else 'enabled'}")
 
     def _pm_state(self, verb: str, name: str) -> RunResult:
         p = self._pkg(name)
@@ -869,6 +900,18 @@ class SimBackend:
                 return _ok(f"Package {p.name} installed for user: 0")
         if svc == "locale":
             return self._locale(t[2:])
+        if svc == "role" and len(t) >= 6 and t[3] == "--user" and t[4] != "0":
+            prof = self.phone.profiles.get(int(t[4]))
+            if prof is None:
+                return _fail(f"java.lang.SecurityException: Shell does not have permission to access user {t[4]}", 255)
+            role = t[5]
+            if t[2] == "get-role-holders":
+                return _ok("\n".join(prof["roles"].get(role, [])))
+            if t[2] == "add-role-holder" and len(t) == 7:
+                if t[6] not in prof["installed"] or t[6] in prof["disabled"]:
+                    return _fail(f"java.lang.IllegalArgumentException: Unknown package: {t[6]}", 255)
+                prof["roles"][role] = [t[6]]
+                return _ok()
         if svc == "role" and len(t) >= 6 and t[3:5] == ["--user", "0"]:
             role = t[5]
             if t[2] == "get-role-holders":

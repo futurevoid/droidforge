@@ -40,20 +40,68 @@ TELEPHONY_CHECK = ("After changing the SMS or dialer app: make a test call and s
                    "HD calling still shows in Settings > Mobile network. Undo puts the ColorOS app back.")
 
 
-def holders(device: "Device", role: str) -> List[str]:
-    r = device.read(f"cmd role get-role-holders --user 0 {role}")
+def holders(device: "Device", role: str, user: int = 0) -> List[str]:
+    r = device.read(f"cmd role get-role-holders --user {user} {role}")
     return [x.strip() for x in r.out.splitlines() if x.strip()] if r.ok else []
 
 
-def role_step(role: str, pkg: str, prev: str) -> Step:
-    return Step(f"Default {role.rsplit('.', 1)[-1].lower()} -> {pkg}", f"cmd role add-role-holder --user 0 {role} {pkg}",
-                [f"cmd role add-role-holder --user 0 {role} {prev}"], "defaults", pkg, "risky",
-                verify=f"cmd role get-role-holders --user 0 {role}", expect=rf"(?m)^{pkg.replace('.', '[.]')}$",
-                touches=[f"role:{role}"])
+def role_step(role: str, pkg: str, prev: str, user: int = 0) -> Step:
+    touch = f"role:{role}" if user == 0 else f"userrole:{user}:{role}"   # only user 0 is snapshotted
+    return Step(f"Default {role.rsplit('.', 1)[-1].lower()} -> {pkg}" + (f" (profile {user})" if user else ""),
+                f"cmd role add-role-holder --user {user} {role} {pkg}",
+                [f"cmd role add-role-holder --user {user} {role} {prev}"], "defaults", pkg, "risky",
+                verify=f"cmd role get-role-holders --user {user} {role}", expect=rf"(?m)^{pkg.replace('.', '[.]')}$",
+                touches=[touch])
+
+
+PROFILE_FUNCTIONS = ("browser",)     # the swaps that may target a clone / secondary profile
+PROFILE_IDS = range(10, 10000)       # ColorOS dual apps usually run as 999; 0 is the main profile
+
+
+def profile_swap_plan(device: "Device", function: str, user: int, disable_coloros: bool = False) -> Plan:
+    """The same swap for ONE other profile (dual apps / second space), named by its id. The role and the enabled
+    state are kept per profile, so a clone keeps using the ColorOS browser until it is changed there too."""
+    sw = SWAPS[function]
+    plan = Plan(title=f"{sw.label} (profile {user})")
+    if function not in PROFILE_FUNCTIONS:
+        plan.notes.append(f"Only {', '.join(PROFILE_FUNCTIONS)} can be swapped for another profile.")
+        return plan
+    if user not in PROFILE_IDS:
+        plan.notes.append("The profile id must be 10-9999 (see `pm list users`); the main profile is the plain swap.")
+        return plan
+    installed = device.packages(f"--user {user}")
+    if sw.target not in installed:
+        plan.notes.append(f"{sw.target} is not installed in profile {user}: install it there, open it once, then "
+                          "run this again.")
+        return plan
+    assert sw.role
+    cur = holders(device, sw.role, user)
+    if cur == [sw.target]:
+        plan.notes.append(f"{sw.target} already is the default in profile {user}.")
+    elif not cur:
+        plan.notes.append(f"Profile {user} has no previous default app to return to, so droidforge cannot offer an "
+                          "undo: set it in that profile's Settings > Default apps instead.")
+    else:
+        plan.steps.append(role_step(sw.role, sw.target, cur[0], user))
+    if disable_coloros:
+        disabled = device.packages(f"-d --user {user}")
+        for p in sw.coloros:
+            if p not in installed:
+                continue
+            if p in disabled:
+                plan.notes.append(f"Already disabled in profile {user}: {p}")
+                continue
+            plan.steps.append(Step(f"Disable {p} (profile {user})", f"pm disable-user --user {user} {p}",
+                                   [f"pm enable --user {user} {p}"], "defaults", p, "normal",
+                                   verify=f"pm list packages -d --user {user}", expect=rf"(?m)^package:{p.replace('.', '[.]')}$",
+                                   touches=[f"userpkg:{user}:{p}:enabled"]))
+    return plan
 
 
 def swap_plan(device: "Device", function: str, disable_coloros: bool = False,
-              uad: Optional[Mapping[str, dict]] = None, expert_mode: bool = False) -> Plan:
+              uad: Optional[Mapping[str, dict]] = None, expert_mode: bool = False, user: int = 0) -> Plan:
+    if user:
+        return profile_swap_plan(device, function, user, disable_coloros)
     sw = SWAPS[function]
     installed = device.packages()
     plan = Plan(title=sw.label)

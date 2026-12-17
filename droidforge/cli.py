@@ -94,6 +94,9 @@ def add_plan_commands(sub: "argparse._SubParsersAction") -> None:
     w = sub.add_parser("swap", help="default-app swap (browser, sms, dialer, gallery, files, calendar, ...)")
     w.add_argument("function")
     w.add_argument("--disable-coloros", action="store_true")
+    w.add_argument("--user", type=int, default=0, metavar="ID",
+                   help="swap for one other profile (dual apps / second space, `pm list users`), e.g. 999; "
+                        "browser only; default: the main profile")
     k = sub.add_parser("keepalive", help="keep picked apps alive in the background (no names: pick from a list)")
     k.add_argument("packages", nargs="*")
     kx = k.add_mutually_exclusive_group()
@@ -269,7 +272,7 @@ def build_plan(args: argparse.Namespace, s: Session) -> Optional[Plan]:
             return apps.install_plan(dev, [apps.download(args.official, config.paths().sub("cache"))])
         return apps.install_plan(dev, [Path(a) for a in args.apks])
     if c == "swap":
-        return defaults.swap_plan(dev, args.function, args.disable_coloros, data, ex)
+        return defaults.swap_plan(dev, args.function, args.disable_coloros, data, ex, args.user)
     if c == "keepalive" and args.child_processes:
         return keepalive.child_process_plan(dev)
     if c == "keepalive" and args.phone_wide:
